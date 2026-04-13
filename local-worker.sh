@@ -81,8 +81,16 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     exit 1
   fi
 
+  # Handle both .response and .thinking (Qwen 3.5 reasoning models)
   token=$(printf '%s' "$line" | jq -r '.response // empty' 2>/dev/null)
-  [[ -n "$token" ]] && printf '%s' "$token" | tee -a output.md
+  thinking=$(printf '%s' "$line" | jq -r '.thinking // empty' 2>/dev/null)
+
+  # Prefer response, fall back to thinking tokens
+  if [[ -n "$token" ]]; then
+    printf '%s' "$token" | tee -a output.md
+  elif [[ -n "$thinking" ]]; then
+    printf '%s' "$thinking" | tee -a output.md
+  fi
 
   done_flag=$(printf '%s' "$line" | jq -r '.done // false' 2>/dev/null)
   [[ "$done_flag" == "true" ]] && break
