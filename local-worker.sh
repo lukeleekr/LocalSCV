@@ -27,12 +27,12 @@ write_status() {
 MODEL=$(grep '^model=' config.txt | cut -d= -f2-)
 TEMP=$(grep '^temperature=' config.txt | cut -d= -f2- || echo "0.3")
 MAX_TOKENS=$(grep '^max_tokens=' config.txt | cut -d= -f2- || echo "4096")
-NUM_CTX=$(grep '^num_ctx=' config.txt | cut -d= -f2- || echo "32768")
+NUM_CTX=$(grep '^num_ctx=' config.txt | cut -d= -f2- || echo "8192")
 
 : "${MODEL:?config.txt missing model= field}"
 TEMP="${TEMP:-0.3}"
 MAX_TOKENS="${MAX_TOKENS:-4096}"
-NUM_CTX="${NUM_CTX:-32768}"
+NUM_CTX="${NUM_CTX:-8192}"
 
 # --- Read prompt ---
 if [[ ! -f ../prompt.md ]]; then

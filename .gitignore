@@ -1,1 +1,3 @@
 .swarm/
+__pycache__/
+session.json

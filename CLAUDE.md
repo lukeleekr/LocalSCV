@@ -1,53 +1,37 @@
 # localLLM — Local LLM Orchestration
 
-## What
-Claude Code stays as sole harness. Opus orchestrates/reviews. Local models do grunt work via file-based IPC.
+## Project Overview
+Claude Code orchestrates local LLM workers (Gemma 4 31B, Qwen 3.5 27B) via file-based IPC and tmux panes. Opus reviews; local models do grunt work.
 
-## Architecture
-```
-Tier 1: Opus/Sonnet (orchestrator + reviewer)
-Tier 2: Local LLM workers via vllm-mlx (OpenAI-compatible endpoint)
-  IPC: /tmp/claude-swarm/task-NNN/{prompt,context,output,status,review}.md
-Tier 3: (deferred) Own CLI, ~2K LOC learning exercise
-```
+## References
+- [Design spec](docs/superpowers/specs/2026-04-13-local-llm-delegation-design.md)
+- [Implementation plan](docs/superpowers/plans/2026-04-13-local-llm-implementation-plan.md)
+- Prior design: `~/.claude/projects/-Users-lukelee-projects-orchestrate/memory/`
 
-## Serving: vllm-mlx (NOT vllm-metal)
+## Serving: Ollama (current), vllm-mlx (upgrade path)
+- **Current**: Ollama 0.20+ — simple, stable, both models concurrent
+- **Upgrade path**: vllm-mlx (EuroMLSys '26 paper, MCP native, 21-87% faster than llama.cpp). Would require ~30-50 LOC refactor in local-worker.sh (different API schema, streaming format)
 - vllm-metal dropped: "community maintained," no benchmarks, text-only
-- vllm-mlx: EuroMLSys '26 paper, MCP native, multimodal, 21-87% faster than llama.cpp
-- Fallback: Ollama 0.19+ (MLX backend) for quick single-user dev
 
 ## Models
+- **Gemma 4 31B** Q8_0 — general reasoning
+- **Qwen 3.5 27B** Q8_0 — coding / all-around
+- **DeepSeek V3.2 Reasoner** (API fallback) — reasoning too large for local
+- Both local models loaded concurrently (~65GB), ~20GB headroom on 96GB
 
-### Local (96GB budget, via vllm-mlx)
-| Model | Params | Mem Q4 | Role |
-|---|---|---|---|
-| Gemma 4 31B | 31B dense | ~18GB | General reasoning |
-| Qwopus 27B | 27B dense | ~16GB | Agent/coding (Claude-distilled) |
-| Qwen 3.5 35B | 35B dense | ~20GB | All-around workhorse |
-- 2-3 models concurrent at Q4 (~54GB total), leaves ~40GB for context + OS
-
-### Cloud API (cheap fallback)
-| Model | Provider | Cost | Role |
-|---|---|---|---|
-| DeepSeek V3.2 Reasoner | DeepSeek API | ~$0.14/M input | Reasoning tasks too large for local |
-
-## Rocky Integration
-Extend `swarm-transport.sh` with `local-llm` agent type (~100-200 LOC).
-
-## Sprint Plan
-- Day 1: Install vllm-mlx, serve model, write `local-worker.sh`, manual spike
-- Day 2: Add `local-llm` agent type to Rocky
-- Day 3: Concurrent tasks, error handling, real BAU test
+## Architecture (Implemented)
+Standalone file IPC + tmux panes. **Separate from Rocky — zero modifications to swarm-transport.sh.**
+- Skill: `/localscv` — `--gemma`, `--qwen`, or default fan-out (competitive)
+- Worker: `local-worker.sh` reads IPC files, calls Ollama streaming API, writes output
+- IPC: `/tmp/claude-local/task-{ts}/{model}/{config.txt, output.md, status.txt}`
 
 ## Open Questions
-1. Opus vs Sonnet as daily orchestrator (rate limits)
-2. "When to delegate" skill — how Opus decides local vs cloud
-3. Prompt templates per model (Qwen vs Gemma quirks)
-4. Concurrent worker budget — 2-3 small or 1 large?
-5. MCP-native routing vs file-based IPC (vllm-mlx supports MCP)
-6. Model-to-task assignment strategy
+1. Opus vs Sonnet as daily orchestrator (rate limits vs quality)
+2. "When to delegate" heuristic — which tasks benefit from local vs staying on Opus
 
-## Prior Work
-- Design originated in `~/projects/orchestrate/` (Apr 9, 2026)
-- Hermes Agent extensively evaluated then dropped (zero-migration-cost CC path)
-- Full reference: `~/.claude/projects/-Users-lukelee-projects-orchestrate/memory/`
+## Operational Notes
+- Pull models: `ollama pull gemma4:31b-it-q8_0` / `ollama pull qwen3.5:27b-q8_0`
+- Check loaded: `ollama ps` | Unload: `ollama stop <model>`
+- Qwen 3.5 is a reasoning model — outputs CoT in `.thinking` field, not `.response`. Worker handles both.
+- Default num_ctx: 8192 (worker tasks use ~10-500 tokens; 32K was wasteful)
+- Floor: ~30s for normal prompt on Gemma 4 Q8 (inference dominates, worker overhead negligible)
